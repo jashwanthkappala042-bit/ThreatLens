@@ -237,9 +237,10 @@ The URL figure uses only features computable before fetching a page. Dataset-onl
 and leaky-feature tiers score ~0.998-1.000 and are reported separately as an
 upper bound, not as deployable performance.
 
-The app also accepts your own CSV through the simpler
-`ml/train_email_model.py` and `ml/train_url_model.py` scripts
-(`--data`, `--dataset-name`, `--dataset-license`). Read
+The app also accepts your own CSV through the lightweight
+`ml/train_custom_email_model.py` and `ml/train_custom_url_model.py` scripts
+(`--data`, `--dataset-name`, `--dataset-license`). They write `custom_*`
+artifacts by default and do not overwrite the committed models. Read
 [`ml/README.md`](ml/README.md) for schemas, the evaluation protocol, measured
 results and limitations. Metrics describe one held-out split, not real-world
 detection rates, and the scores are not calibrated probabilities.

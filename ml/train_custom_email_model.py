@@ -1,21 +1,28 @@
-"""Train an optional email/message phishing classifier.
+"""Train a custom email/message phishing classifier.
 
-This script does not ship with data and does not fabricate metrics. It requires
-a labelled CSV that you have the right to use. Expected columns:
+This is the lightweight trainer for your own labelled CSV. The reproducible
+public-dataset benchmark that produced the shipped artifact lives in
+``ml/train_email_models.py``; this script writes a separate ``custom_*``
+artifact by default so it never replaces the committed model by accident.
+
+It does not ship with data and does not fabricate metrics. It requires a
+labelled CSV that you have the right to use. Expected columns:
 
     text,label
 
 where label is one of: phishing, malicious, spam, 1 (positive) or
-legitimate, benign, ham, 0 (negative). Rows are lower-cased and labels are
-normalised to "phishing" / "legitimate".
+legitimate, benign, ham, 0 (negative). Labels are normalised to
+"phishing" / "legitimate".
 
 Example:
-    python ml/train_email_model.py --data ml/datasets/email_dataset.csv \
-        --output ml/models/email_model.joblib
+    python ml/train_custom_email_model.py --data ml/datasets/email_dataset.csv \
+        --output ml/models/custom_email_model.joblib
 
-The output is a joblib dictionary compatible with backend/app/detection/ml.py.
-Report only the metrics printed from your own dataset, and include the dataset
-source and licence in --dataset-name / --dataset-license.
+The output is a joblib dictionary compatible with backend/app/detection/ml.py,
+and its pipeline starts with the same ``MessageNormalizer`` used at inference.
+Point ``EMAIL_MODEL_PATH`` at the output if you want to serve it. Report only
+the metrics printed from your own dataset, and include the dataset source and
+licence in --dataset-name / --dataset-license.
 """
 
 from __future__ import annotations
@@ -42,8 +49,14 @@ from sklearn.metrics import (
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT / "backend"))
+
+from app.detection.text_normalizer import MessageNormalizer, normalize_message_text  # noqa: E402
+
 POSITIVE = {"phishing", "malicious", "spam", "1", "true", "fraud"}
 NEGATIVE = {"legitimate", "benign", "ham", "0", "false", "safe"}
+MAX_CHARS = 4000
 
 
 def normalise_label(value: object) -> str | None:
@@ -61,7 +74,7 @@ def main() -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("ml/models/email_model.joblib"),
+        default=Path("ml/models/custom_email_model.joblib"),
         help="Destination artifact path.",
     )
     parser.add_argument("--dataset-name", default="", help="Human-readable dataset name.")
@@ -83,7 +96,7 @@ def main() -> int:
         return 2
 
     frame = frame.dropna(subset=["text", "label"]).copy()
-    frame["text"] = frame["text"].astype(str).str.strip()
+    frame["text"] = frame["text"].astype(str).map(lambda value: normalize_message_text(value, MAX_CHARS))
     frame = frame[frame["text"].str.len() >= 10]
     frame["label"] = frame["label"].map(normalise_label)
     frame = frame.dropna(subset=["label"])
@@ -116,6 +129,7 @@ def main() -> int:
 
     pipeline = Pipeline(
         [
+            ("normalise", MessageNormalizer(max_chars=MAX_CHARS)),
             ("tfidf", TfidfVectorizer(lowercase=True, ngram_range=(1, 2), max_features=40_000)),
             (
                 "model",

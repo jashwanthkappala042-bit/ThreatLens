@@ -168,8 +168,11 @@ Invoke-RestMethod "$api/api/health" | ConvertTo-Json -Depth 6
 ```
 
 Expected: `success = true`, `database.ok = true`, and `capabilities.local_models`
-showing the three models as available. If a model is missing, the scan still
-works but that ML stage reports `unavailable` — it never fabricates a score.
+showing the three artifacts as available. The health check only confirms that
+each file exists; it does not load the models. If a model file is missing, the
+scan still works but that ML stage reports `unavailable` — it never fabricates a
+score. An unreadable or incompatible artifact is reported the first time a scan
+needs it.
 
 ```powershell
 # Register and scan (anonymous scans also work)
@@ -258,7 +261,7 @@ full functionality, use Render Starter.
 | Build fails: `No module named app` / `wsgi` | Wrong root directory | Set Render **Root Directory** to `backend`; start command must be `wsgi:app` |
 | Build fails on `scikit-learn==1.9.1` or `psycopg2` | Unsupported Python or no wheel | Keep `PYTHON_VERSION=3.14.10`; both packages publish cp314 Linux wheels |
 | Deploy succeeds, requests hang and 502 | Out of memory during model load, or cold start | Retry once; check Render logs; move to Starter or disable the email model |
-| `local_models` shows unavailable | Artifact missing or incompatible | Artifacts are committed under `ml/models`; do not add them to `.gitignore`. Check the Render log for the exact joblib error |
+| `local_models` shows unavailable | Artifact missing | Artifacts are committed under `ml/models`; do not add them to `.gitignore`. If the file exists but loads badly, check the Render log for the joblib error on the first scan |
 | Login/registration works, then data disappears after deploy | SQLite on ephemeral disk | Set `DATABASE_URL` to Postgres |
 | `could not translate host name` / SSL error | Bad URL or missing TLS | Copy the Neon pooled string, include `?sslmode=require` |
 | Browser console: CORS policy blocks request | Origin not listed | Put the exact Vercel origin (scheme + host, no trailing slash) in `CORS_ORIGINS`; save and let Render restart |

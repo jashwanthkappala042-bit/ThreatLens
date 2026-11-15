@@ -1,4 +1,9 @@
-"""Train an optional URL phishing classifier from static URL features.
+"""Train a custom URL phishing classifier from static URL features.
+
+This is the lightweight trainer for your own labelled CSV. The reproducible
+public-dataset benchmark that produced the shipped artifact lives in
+``ml/train_url_models.py``; this script writes a separate ``custom_*`` artifact
+by default so it never replaces the committed model by accident.
 
 Requires a labelled CSV with columns:
 
@@ -8,10 +13,11 @@ label may be phishing/malicious/1 or legitimate/benign/0. The script reuses the
 backend feature extractor so training and inference share one schema.
 
 Example:
-    python ml/train_url_model.py --data ml/datasets/url_dataset.csv \
-        --output ml/models/url_model.joblib
+    python ml/train_custom_url_model.py --data ml/datasets/url_dataset.csv \
+        --output ml/models/custom_url_model.joblib
 
-Only report metrics computed from the dataset you actually trained on.
+Point ``URL_MODEL_PATH`` at the output if you want to serve it. Only report
+metrics computed from the dataset you actually trained on.
 """
 
 from __future__ import annotations
@@ -115,7 +121,7 @@ def main() -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("ml/models/url_model.joblib"),
+        default=Path("ml/models/custom_url_model.joblib"),
         help="Destination artifact path.",
     )
     parser.add_argument("--dataset-name", default="", help="Human-readable dataset name.")

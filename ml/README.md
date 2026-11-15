@@ -300,18 +300,28 @@ model; if both are missing the stage reports `unavailable`.
 
 ## Using your own CSV
 
-The simpler legacy scripts remain for user-supplied data:
+Two lightweight custom trainers accept user-supplied data. They are separate
+from the benchmark scripts above and write to `custom_*` paths by default, so
+running them cannot overwrite the committed artifacts:
 
 ```powershell
-.\.venv\Scripts\python.exe ml\train_email_model.py --data ml\datasets\email_dataset.csv `
+.\.venv\Scripts\python.exe ml\train_custom_email_model.py --data ml\datasets\email_dataset.csv `
   --dataset-name "your corpus" --dataset-license "your licence"
 
-.\.venv\Scripts\python.exe ml\train_url_model.py --data ml\datasets\url_dataset.csv `
+.\.venv\Scripts\python.exe ml\train_custom_url_model.py --data ml\datasets\url_dataset.csv `
   --dataset-name "your corpus" --dataset-license "your licence"
 ```
 
-They expect `text,label` and `url,label` respectively and accept `phishing` /
-`legitimate` spellings. Confirm you are allowed to use the data before training.
+They expect `text,label` and `url,label` respectively, accept `phishing` /
+`legitimate` spellings, and default to `ml/models/custom_email_model.joblib`
+and `ml/models/custom_url_model.joblib`. The email pipeline embeds the same
+`MessageNormalizer` as the runtime model, so raw subject/body text is
+preprocessed consistently. Confirm you are allowed to use the data before
+training.
+
+To serve a custom artifact, point the matching environment variable at it
+(`EMAIL_MODEL_PATH` or `URL_MODEL_PATH`). Re-run the backend tests and a scan
+afterwards; metrics printed by these scripts describe only your split.
 
 ---
 
