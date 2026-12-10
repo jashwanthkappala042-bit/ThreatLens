@@ -11,6 +11,7 @@ from werkzeug.utils import secure_filename
 from ..database import get_session
 from ..models import Scan
 from ..responses import ApiError, success
+from ..scanners.file_scanner import InvalidAttachment, analyze_attachments
 from ..scanners.image_scanner import InvalidImage
 from ..security import audit, get_current_user, rate_limit
 from ..serializers import scan_full, scan_summary
@@ -59,21 +60,82 @@ def scan_url():
 @rate_limit("scan")
 def scan_email():
     user = get_current_user(optional=True)
-    payload = _json_object()
-    subject = payload.get("subject") or ""
-    sender = payload.get("sender") or ""
-    body = payload.get("body")
-    if body is None:
-        body = payload.get("text") or ""
+    content_type = (request.content_type or "").lower()
+
+    if "multipart/form-data" in content_type:
+        subject = request.form.get("subject") or ""
+        sender = request.form.get("sender") or ""
+        body = request.form.get("body")
+        if body is None:
+            body = request.form.get("text") or ""
+        uploads = []
+        for key in ("files", "files[]", "attachments", "file"):
+            uploads.extend(request.files.getlist(key))
+        # Remove empty file inputs (browsers may submit an empty part).
+        uploads = [item for item in uploads if item and item.filename]
+    else:
+        payload = _json_object()
+        subject = payload.get("subject") or ""
+        sender = payload.get("sender") or ""
+        body = payload.get("body")
+        if body is None:
+            body = payload.get("text") or ""
+        uploads = []
+
     if not all(isinstance(value, str) for value in (subject, sender, body)):
         raise ApiError("invalid_request", "Subject, sender and body must be text.", 422)
-    if not subject.strip() and not body.strip():
-        raise ApiError("empty_message", "Provide a subject or message body to analyze.", 422)
+
+    has_text = bool(subject.strip() or body.strip())
+    has_files = len(uploads) > 0
+    if not has_text and not has_files:
+        raise ApiError("empty_message", "Provide a message or at least one supported file to analyze.", 422)
+
     max_chars = int(current_app.config.get("MAX_TEXT_CHARS", 20_000))
     if len(body) > max_chars:
         raise ApiError("message_too_long", f"Message text must be {max_chars} characters or fewer.", 422)
-    scan = run_email_scan(subject[:300], sender[:300], body, user.id if user else None)
-    audit("scan.email.created", detail=f"scan={scan.id} classification={scan.classification}", user_id=user.id if user else None)
+
+    attachment_analysis = None
+    if has_files:
+        max_files = int(current_app.config.get("MAX_ATTACHMENTS_PER_SCAN", 5))
+        max_bytes = int(current_app.config.get("MAX_ATTACHMENT_BYTES", 5 * 1024 * 1024))
+        if len(uploads) > max_files:
+            raise ApiError("too_many_files", f"Upload at most {max_files} files per scan.", 422)
+        prepared: list[tuple[str, str, bytes]] = []
+        total = 0
+        max_total = int(current_app.config.get("MAX_TOTAL_ATTACHMENT_BYTES", 10 * 1024 * 1024))
+        for upload in uploads:
+            data = upload.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise ApiError(
+                    "file_too_large",
+                    f"{secure_filename(upload.filename) or 'attachment'} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit.",
+                    413,
+                )
+            total += len(data)
+            if total > max_total:
+                raise ApiError(
+                    "total_size_too_large",
+                    f"Combined attachment size exceeds the {max_total // (1024 * 1024)} MB limit.",
+                    413,
+                )
+            prepared.append((upload.filename or "attachment", upload.mimetype or "", data))
+        try:
+            attachment_analysis = analyze_attachments(prepared)
+        except InvalidAttachment as exc:
+            raise ApiError(exc.code, exc.message, 422)
+
+    scan = run_email_scan(
+        subject[:300],
+        sender[:300],
+        body,
+        user.id if user else None,
+        attachment_analysis=attachment_analysis,
+    )
+    audit(
+        "scan.email.created",
+        detail=f"scan={scan.id} classification={scan.classification} files={len((attachment_analysis or {}).get('file_results') or [])}",
+        user_id=user.id if user else None,
+    )
     return success(scan_full(scan), status=201)
 
 

@@ -5,10 +5,12 @@ import {
   CircleDashed,
   Clock3,
   ExternalLink,
+  FileText,
   FileWarning,
   Image as ImageIcon,
   Link2,
   Mail,
+  Paperclip,
   QrCode,
   ServerCrash,
 } from "lucide-react";
@@ -176,6 +178,107 @@ function BackendObservation({ item }) {
   );
 }
 
+function FileResults({ fileResults }) {
+  if (!fileResults?.length) return null;
+  return (
+    <Section title="Attached file analysis" icon={Paperclip}>
+      <div className="space-y-3">
+        {fileResults.map((item, index) => {
+          const statusColor =
+            item.status === "analysed" ? "var(--safe)" : item.status === "failed" ? "var(--danger)" : "var(--muted)";
+          return (
+            <div key={`${item.file_name}-${index}`} className="rounded-xl border border-[var(--border)] p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <FileText size={15} className="shrink-0 text-[var(--accent)]" />
+                    <p className="break-all text-sm font-semibold">{item.file_name}</p>
+                  </div>
+                  <p className="mt-1 text-[11px] text-faint">
+                    {(item.file_type || "unknown").toUpperCase()} • {typeof item.file_size === "number" ? `${item.file_size.toLocaleString()} bytes` : "-"}
+                  </p>
+                </div>
+                <span
+                  className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                  style={{ color: statusColor, borderColor: `color-mix(in srgb, ${statusColor} 35%, transparent)`, background: `color-mix(in srgb, ${statusColor} 8%, transparent)` }}
+                >
+                  {item.status === "analysed" ? "Analysed" : item.status === "failed" ? "Failed" : item.status || "Unknown"}
+                </span>
+              </div>
+
+              <div className="mt-3 grid gap-2 text-[11px] sm:grid-cols-3">
+                <div className="rounded-lg bg-[var(--panel-soft)] px-3 py-2">
+                  <p className="text-faint">Content extracted</p>
+                  <p className="mt-0.5 font-medium">{item.content_extracted ? "Yes" : "No"}</p>
+                </div>
+                <div className="rounded-lg bg-[var(--panel-soft)] px-3 py-2">
+                  <p className="text-faint">Indicators</p>
+                  <p className="mt-0.5 font-medium">{(item.findings || []).length}</p>
+                </div>
+                <div className="rounded-lg bg-[var(--panel-soft)] px-3 py-2">
+                  <p className="text-faint">Extracted URLs</p>
+                  <p className="mt-0.5 font-medium">{(item.extracted_urls || []).length}</p>
+                </div>
+              </div>
+
+              {item.extracted_text_preview && (
+                <div className="mt-3">
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">Extracted content preview</p>
+                  <p className="max-h-32 overflow-auto whitespace-pre-wrap rounded-lg bg-[var(--panel-soft)] p-3 text-[11px] leading-relaxed text-muted">
+                    {item.extracted_text_preview}
+                  </p>
+                </div>
+              )}
+
+              {item.extracted_urls?.length > 0 && (
+                <div className="mt-3">
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">Extracted URLs</p>
+                  <ul className="space-y-1.5">
+                    {item.extracted_urls.slice(0, 10).map((url) => (
+                      <li key={url} className="mono break-all rounded-lg bg-[var(--panel-soft)] px-3 py-2 text-[10px] text-[var(--accent)]">{url}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {item.findings?.length > 0 && (
+                <div className="mt-3">
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">File-specific findings</p>
+                  <ul className="space-y-1.5">
+                    {item.findings.slice(0, 12).map((f, i) => (
+                      <li key={`${f.indicator_id}-${i}`} className="rounded-lg bg-[var(--panel-soft)] px-3 py-2 text-[11px]">
+                        <span className="font-medium">{f.title}</span>
+                        <span className="ml-2 text-faint">({f.severity || "info"})</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {item.limitations?.length > 0 && (
+                <div className="mt-3">
+                  <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-faint">Limitations</p>
+                  <ul className="space-y-1 text-[11px] leading-relaxed text-muted">
+                    {item.limitations.slice(0, 8).map((lim, i) => (
+                      <li key={i} className="flex gap-2"><span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[var(--warn)]" />{lim}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {(item.error?.message || item.stages?.some((s) => s.status === "failed")) && (
+                <p className="mt-3 text-[11px] leading-relaxed text-[var(--danger)]">
+                  {item.error?.message || "Some analysis stages failed for this file."}
+                </p>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
 export default function ScanEvidence({ scan }) {
   const analysis = scan.analysis || {};
   const assessment = analysis.assessment || {};
@@ -185,6 +288,7 @@ export default function ScanEvidence({ scan }) {
       {scan.input_type === "url" && <UrlEvidence analysis={analysis} />}
       {scan.input_type === "email" && <EmailEvidence analysis={analysis} />}
       {scan.input_type === "image" && <ImageEvidence analysis={analysis} />}
+      <FileResults fileResults={analysis.file_results} />
 
       <Section title="Assessment engines" icon={ServerCrash}>
         <div className="space-y-2">
@@ -196,7 +300,7 @@ export default function ScanEvidence({ scan }) {
               <p className="font-semibold">Machine-learning output</p>
               <p className="mt-1 leading-relaxed text-muted">
                 {assessment.ml.available
-                  ? `Predicted “${assessment.ml.predicted_label}” with a raw model score of ${assessment.ml.probability}. This is uncalibrated and is not a probability of maliciousness.`
+                  ? `Predicted "${assessment.ml.predicted_label}" with a raw model score of ${assessment.ml.probability}. This is uncalibrated and is not a probability of maliciousness.`
                   : assessment.ml.reason || "No trained model artifact is configured."}
               </p>
             </div>

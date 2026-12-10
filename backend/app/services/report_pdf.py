@@ -263,11 +263,15 @@ def build_scan_report_pdf(scan: Any) -> bytes:
         ]
     elif scan.input_type == "email":
         input_data = analysis.get("input") or {}
+        attachments = analysis.get("attachments") or {}
         technical = [
             ("Subject", input_data.get("subject", "not supplied")),
             ("Sender", input_data.get("sender", "not supplied")),
             ("Extracted links", str(len(analysis.get("extracted_urls") or []))),
             ("ML classifier", (analysis.get("ml") or {}).get("reason") or "available"),
+            ("Attached files", str(attachments.get("count", 0))),
+            ("Files analysed", str(attachments.get("analysed_count", 0))),
+            ("File analysis failures", str(attachments.get("failed_count", 0))),
         ]
     else:
         file_info = analysis.get("file") or {}
@@ -295,7 +299,7 @@ def build_scan_report_pdf(scan: Any) -> bytes:
                 [
                     Paragraph(_safe(item.get("url", ""), 300), styles["cell"]),
                     Paragraph(_safe(item.get("classification_label", item.get("error", {}).get("message", "")), 80), styles["cell"]),
-                    Paragraph(str(item.get("risk_score", "—")), styles["cell"]),
+                    Paragraph(str(item.get("risk_score", "-")), styles["cell"]),
                 ]
             )
         table = Table(rows, colWidths=[110 * mm, 36 * mm, 20 * mm], repeatRows=1, hAlign="LEFT")
@@ -313,6 +317,76 @@ def build_scan_report_pdf(scan: Any) -> bytes:
             )
         )
         story.append(table)
+
+    file_results = analysis.get("file_results") or []
+    if file_results:
+        story.append(Paragraph("Attached file analysis", styles["h2"]))
+        rows = [[
+            Paragraph("File", styles["cellbold"]),
+            Paragraph("Status", styles["cellbold"]),
+            Paragraph("Summary", styles["cellbold"]),
+        ]]
+        for item in file_results:
+            summary_parts = []
+            extracted = item.get("extracted_urls") or []
+            findings_count = len(item.get("findings") or [])
+            if item.get("content_extracted"):
+                summary_parts.append("content extracted")
+            if extracted:
+                summary_parts.append(f"{len(extracted)} URL(s)")
+            summary_parts.append(f"{findings_count} indicator(s)")
+            preview = (item.get("extracted_text_preview") or "").strip()
+            if preview:
+                summary_parts.append(f"Preview: {preview[:180]}")
+            err = (item.get("error") or {}).get("message")
+            if err:
+                summary_parts.append(f"Error: {err}")
+            rows.append([
+                Paragraph(
+                    f"<b>{_safe(item.get('file_name', ''), 120)}</b><br/>"
+                    f"{_safe(item.get('file_type', ''), 20)} � {_safe(str(item.get('file_size', 0)) + ' bytes', 40)}",
+                    styles["cell"],
+                ),
+                Paragraph(_safe(item.get("status", "unknown"), 40), styles["cell"]),
+                Paragraph(_safe(" | ".join(summary_parts), 900), styles["cell"]),
+            ])
+        table = Table(rows, colWidths=[52 * mm, 24 * mm, 90 * mm], repeatRows=1, hAlign="LEFT")
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9")),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                    ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#e2e8f0")),
+                    ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                    ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                    ("TOPPADDING", (0, 0), (-1, -1), 4),
+                    ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+                ]
+            )
+        )
+        story.append(table)
+
+        # Per-file extracted URLs (if any)
+        file_urls = []
+        for item in file_results:
+            for url in item.get("extracted_urls") or []:
+                file_urls.append((item.get("file_name", "attachment"), url))
+        if file_urls:
+            story.append(Paragraph("File-extracted URLs", styles["h2"]))
+            rows = [[Paragraph("File", styles["cellbold"]), Paragraph("URL", styles["cellbold"])]]
+            for fname, url in file_urls[:40]:
+                rows.append([Paragraph(_safe(fname, 80), styles["cell"]), Paragraph(_safe(url, 400), styles["cell"])])
+            table = Table(rows, colWidths=[50 * mm, 116 * mm], repeatRows=1, hAlign="LEFT")
+            table.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#f1f5f9")),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("GRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#e2e8f0")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 4),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]))
+            story.append(table)
 
     story.append(Paragraph("Limitations", styles["h2"]))
     story.extend(_bullets(limitations, styles))

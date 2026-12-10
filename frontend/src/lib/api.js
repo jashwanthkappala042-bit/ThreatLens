@@ -113,7 +113,17 @@ export const api = {
   logout: () => post("/api/auth/logout"),
 
   scanUrl: (url) => post("/api/scan/url", { url }),
-  scanEmail: ({ subject, sender, body }) => post("/api/scan/email", { subject, sender, body }),
+  scanEmail: (payload) => {
+    // Support both JSON ({subject,sender,body}) and FormData (message + files).
+    if (payload instanceof FormData) {
+      return post("/api/scan/email", payload, {
+        headers: { "Content-Type": "multipart/form-data" },
+        timeout: 90_000,
+      });
+    }
+    const { subject, sender, body } = payload || {};
+    return post("/api/scan/email", { subject, sender, body });
+  },
   scanImage: (file) => {
     const form = new FormData();
     form.append("file", file);

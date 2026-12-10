@@ -15,6 +15,14 @@ ThreatLens is a local, full-stack phishing and cyber-threat analysis app. It acc
 - **URL scanner** — syntax/normalisation checks, DNS resolution, static URL features (punycode, brand impersonation, suspicious keywords and extensions, entropy, structural quirks), bounded HTTP fetch with per-hop redirect validation, and HTML analysis (forms, password fields, external form actions, iframes, scripts, hidden inputs).
 - **Email/message scanner** — urgency, threats, credential requests, payment lures, impersonation, obfuscation and formatting heuristics, plus analysis of up to three extracted URLs.
 - **Image scanner** — file-signature and pixel validation, QR decoding with OpenCV (optional pyzbar fallback), optional EasyOCR text extraction, and URL analysis of decoded content. Images are never stored.
+
+- **Email attachment analysis** - the Email / Message scanner accepts supported attachments for bounded, non-executing extraction:
+  - `.eml` - parses headers, plain/HTML body, URLs, and attachment metadata (no attachment execution).
+  - `.txt` - safe text decoding and indicator/URL extraction.
+  - `.pdf` - text extraction with `pypdf` (encrypted/scanned/oversized PDFs are reported as limited/inconclusive).
+  - `.docx` - paragraph/table text and hyperlink extraction with `python-docx` (macros/embedded objects are never executed).
+  - `.png/.jpg/.jpeg` - reuses the existing image/QR analysis pipeline.
+  Limits (configurable): 5 files/scan, 5 MB per file, 10 MB total. Unsupported/malformed files are reported explicitly.
 - **Explainable risk engine** — category grouping, diminishing returns, capped score, conservative floors, thresholds, a decision trace, and explicit limitations. Missing evidence produces `unknown`/inconclusive, never a fabricated “safe”.
 - **Optional local ML** - three locally trained classifiers (static-feature URL, binary email, three-class SMS). The datasets are not committed, but the three trained artifacts are (11.85 MB total) so a fresh clone works without retraining. When an artifact is missing the ML stage reports itself as unavailable.
 
@@ -179,6 +187,11 @@ All backend settings are environment variables. See [`.env.example`](.env.exampl
 | `CORS_ORIGINS` | local Vite origins | Allowed browser origins |
 | `MAX_IMAGE_BYTES` / `MAX_IMAGE_PIXELS` | 5 MB / 25 MP | Upload limits |
 | `MAX_TEXT_CHARS` | 20,000 | Email/message text limit |
+| `MAX_ATTACHMENT_BYTES` | 5 MB | Per-attachment upload limit |
+| `MAX_ATTACHMENTS_PER_SCAN` | 5 | Max files per email/message scan |
+| `MAX_TOTAL_ATTACHMENT_BYTES` | 10 MB | Combined attachment size limit |
+| `MAX_PDF_PAGES` / `MAX_PDF_TEXT_CHARS` | 25 / 50,000 | PDF extraction bounds |
+| `MAX_DOCX_PARAGRAPHS` / `MAX_DOCX_TEXT_CHARS` | 2,000 / 50,000 | DOCX extraction bounds |
 | `HTTP_CONNECT_TIMEOUT` / `HTTP_READ_TIMEOUT` | 4 s / 8 s | Outbound request bounds |
 | `MAX_REDIRECTS` / `MAX_RESPONSE_BYTES` | 5 / 2 MB | Redirect and response bounds |
 | `RATE_LIMIT_*` | 10–20 per minute | In-process request limits |

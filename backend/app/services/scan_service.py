@@ -88,11 +88,82 @@ def run_url_scan(url: str, user_id: int | None) -> Scan:
     )
 
 
-def run_email_scan(subject: str, sender: str, body: str, user_id: int | None) -> Scan:
+def run_email_scan(
+    subject: str,
+    sender: str,
+    body: str,
+    user_id: int | None,
+    attachment_analysis: dict[str, Any] | None = None,
+) -> Scan:
     analysis = analyze_email(subject, sender, body)
-    assessment = risk_engine.assess("email", analysis, analysis.get("signals") or [])
-    label = subject.strip() or sender.strip() or normalize_whitespace(body)[:120] or "Email / message"
+    signals = list(analysis.get("signals") or [])
+    limitations = list(analysis.get("limitations") or [])
+    stages = list(analysis.get("stages") or [])
+
+    if attachment_analysis:
+        file_results = list(attachment_analysis.get("file_results") or [])
+        attachment_findings = list(attachment_analysis.get("findings") or [])
+        attachment_urls = list(attachment_analysis.get("extracted_urls") or [])
+        analysis["file_results"] = file_results
+        analysis["attachments"] = attachment_analysis.get("attachments") or {}
+        analysis["attachment_extracted_urls"] = attachment_urls
+        if attachment_findings:
+            signals.extend(attachment_findings)
+        # Merge attachment URL results into top-level url_results without
+        # duplicating the same URL object.
+        existing_url_results = list(analysis.get("url_results") or [])
+        seen_urls = {str(item.get("url", "")).lower() for item in existing_url_results}
+        for file_result in file_results:
+            for url_result in file_result.get("url_results") or []:
+                key = str(url_result.get("url", "")).lower()
+                if key and key in seen_urls:
+                    continue
+                if key:
+                    seen_urls.add(key)
+                existing_url_results.append(url_result)
+        if existing_url_results:
+            analysis["url_results"] = existing_url_results
+        # Merge extracted URLs.
+        merged_urls = list(dict.fromkeys([*(analysis.get("extracted_urls") or []), *attachment_urls]))
+        if merged_urls:
+            analysis["extracted_urls"] = merged_urls
+        # Stages / limitations.
+        for file_result in file_results:
+            file_name = file_result.get("file_name", "attachment")
+            file_status = file_result.get("status", "unknown")
+            stages.append(
+                {
+                    "name": f"Attachment analysis: {file_name}",
+                    "status": "completed" if file_status == "analysed" else "failed",
+                    "detail": (
+                        f"Status: {file_status}. "
+                        f"{len(file_result.get('findings') or [])} indicator(s), "
+                        f"{len(file_result.get('extracted_urls') or [])} extracted URL(s)."
+                    ),
+                }
+            )
+            for limitation in file_result.get("limitations") or []:
+                limitations.append(f"{file_name}: {limitation}")
+        # If there was no message text, make that explicit.
+        if not (subject.strip() or sender.strip() or (body or "").strip()):
+            limitations.append("No message body was supplied; analysis used uploaded file content only.")
+
+        analysis["signals"] = signals
+        analysis["limitations"] = list(dict.fromkeys(limitations))
+        analysis["stages"] = stages
+
+    assessment = risk_engine.assess("email", analysis, signals)
+
+    label = subject.strip() or sender.strip() or normalize_whitespace(body)[:120]
+    if not label and attachment_analysis:
+        names = [r.get("file_name") for r in (attachment_analysis.get("file_results") or []) if r.get("file_name")]
+        label = names[0] if len(names) == 1 else f"{len(names)} attached files"
+    label = label or "Email / message"
+
     preview = normalize_whitespace(body)[:300]
+    if not preview and attachment_analysis:
+        names = [r.get("file_name") for r in (attachment_analysis.get("file_results") or []) if r.get("file_name")]
+        preview = f"Attached files: {', '.join(names[:5])}"
     if not preview:
         preview = "No message body supplied."
     return _persist(

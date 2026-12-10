@@ -187,7 +187,16 @@ def analyze_email(subject: str, sender: str, body: str) -> dict[str, Any]:
 
     has_text = bool((body or "").strip() or (subject or "").strip())
     if not has_text:
-        limitations.append("The message body was empty, so text analysis had no content to assess.")
+        limitations.append("No message body was supplied, so text analysis had no message content to assess.")
+        # Don't run ML on empty content.
+        ml_result = {"available": False, "reason": "No message text was supplied for ML analysis."}
+        # Remove any ML stage added above and replace with a clear skip.
+        stages = [s for s in stages if "ML" not in str(s.get("name", ""))]
+        stages.append({
+            "name": "ML text classifier (optional)",
+            "status": "skipped",
+            "detail": "No message text was supplied.",
+        })
 
     return {
         "input": {

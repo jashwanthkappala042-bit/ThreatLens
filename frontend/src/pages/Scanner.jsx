@@ -3,17 +3,22 @@ import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   CircleAlert,
+  File as FileIcon,
+  FileArchive,
   FileImage,
+  FileText,
   Image as ImageIcon,
   Info,
   Link2,
   LoaderCircle,
   Mail,
+  Paperclip,
   ScanLine,
   ShieldCheck,
   Sparkles,
   Trash2,
   UploadCloud,
+  X,
 } from "lucide-react";
 import PageHeader from "../components/PageHeader";
 import { api } from "../lib/api";
@@ -32,6 +37,27 @@ const LOADING_NOTES = [
   "Applying the documented risk policy…",
 ];
 
+const ATTACHMENT_EXTENSIONS = [".eml", ".txt", ".pdf", ".docx", ".png", ".jpg", ".jpeg"];
+const ATTACHMENT_ACCEPT = ATTACHMENT_EXTENSIONS.join(",");
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const MAX_ATTACHMENTS = 5;
+const MAX_TOTAL_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return "-";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function attachmentIcon(name) {
+  const ext = (name?.split(".").pop() || "").toLowerCase();
+  if (["png", "jpg", "jpeg"].includes(ext)) return FileImage;
+  if (["pdf"].includes(ext)) return FileText;
+  if (["eml", "txt", "docx"].includes(ext)) return FileArchive;
+  return FileIcon;
+}
+
 export default function Scanner() {
   const [tab, setTab] = useState("url");
   const [url, setUrl] = useState("");
@@ -39,11 +65,14 @@ export default function Scanner() {
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState("");
   const [dragging, setDragging] = useState(false);
+  const [attachments, setAttachments] = useState([]);
+  const [attachmentDragging, setAttachmentDragging] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [noteIndex, setNoteIndex] = useState(0);
   const [health, setHealth] = useState(null);
   const inputRef = useRef(null);
+  const attachmentInputRef = useRef(null);
   const navigate = useNavigate();
   const toast = useToast();
   const { isAuthenticated } = useAuth();
@@ -114,6 +143,74 @@ export default function Scanner() {
     }
   };
 
+  const validateAttachment = (candidate) => {
+    if (!candidate) return "No file selected.";
+    const name = candidate.name || "attachment";
+    const ext = `.${(name.split(".").pop() || "").toLowerCase()}`;
+    if (!ATTACHMENT_EXTENSIONS.includes(ext)) {
+      return `${name}: unsupported file type. Allowed: ${ATTACHMENT_EXTENSIONS.join(", ")}`;
+    }
+    if (candidate.size <= 0) return `${name}: file is empty.`;
+    if (candidate.size > MAX_ATTACHMENT_BYTES) {
+      return `${name}: exceeds the ${formatBytes(MAX_ATTACHMENT_BYTES)} per-file limit.`;
+    }
+    return "";
+  };
+
+  const addAttachments = (fileList) => {
+    const incoming = Array.from(fileList || []);
+    if (!incoming.length) return;
+    setError("");
+    setAttachments((current) => {
+      const next = [...current];
+      let totalSize = next.reduce((sum, item) => sum + item.file.size, 0);
+      for (const candidate of incoming) {
+        const validationError = validateAttachment(candidate);
+        if (validationError) {
+          setError(validationError);
+          continue;
+        }
+        const key = `${candidate.name.toLowerCase()}-${candidate.size}`;
+        if (next.some((item) => `${item.file.name.toLowerCase()}-${item.file.size}` === key)) {
+          setError(`${candidate.name}: this file is already selected.`);
+          continue;
+        }
+        if (next.length >= MAX_ATTACHMENTS) {
+          setError(`You can attach up to ${MAX_ATTACHMENTS} files per scan.`);
+          break;
+        }
+        if (totalSize + candidate.size > MAX_TOTAL_ATTACHMENT_BYTES) {
+          setError(`Combined attachment size must stay under ${formatBytes(MAX_TOTAL_ATTACHMENT_BYTES)}.`);
+          break;
+        }
+        totalSize += candidate.size;
+        next.push({
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          file: candidate,
+          status: "Ready for analysis",
+        });
+      }
+      return next;
+    });
+  };
+
+  const removeAttachment = (id) => {
+    setAttachments((current) => current.filter((item) => item.id !== id));
+  };
+
+  const clearAttachments = () => {
+    setAttachments([]);
+    if (attachmentInputRef.current) attachmentInputRef.current.value = "";
+  };
+
+  const onAttachmentDrop = (event) => {
+    event.preventDefault();
+    setAttachmentDragging(false);
+    addAttachments(event.dataTransfer.files);
+  };
+
+  const totalAttachmentSize = attachments.reduce((sum, item) => sum + item.file.size, 0);
+
   const submit = async (event) => {
     event.preventDefault();
     if (busy) return;
@@ -123,9 +220,17 @@ export default function Scanner() {
       setError("Enter a URL to scan.");
       return;
     }
-    if (tab === "email" && !email.subject.trim() && !email.body.trim()) {
-      setError("Provide a subject or message body.");
-      return;
+    if (tab === "email") {
+      const hasText = Boolean(email.subject.trim() || email.body.trim() || email.sender.trim());
+      const hasFiles = attachments.length > 0;
+      if (!hasText && !hasFiles) {
+        setError("Provide a message or attach at least one supported file to analyze.");
+        return;
+      }
+      if (attachments.length > MAX_ATTACHMENTS) {
+        setError(`You can attach up to ${MAX_ATTACHMENTS} files per scan.`);
+        return;
+      }
     }
     if (tab === "image" && !file) {
       setError("Attach an image or paste a screenshot.");
@@ -138,13 +243,25 @@ export default function Scanner() {
       if (tab === "url") {
         result = await api.scanUrl(url.trim());
       } else if (tab === "email") {
-        result = await api.scanEmail(email);
+        setAttachments((current) => current.map((item) => ({ ...item, status: "Processing" })));
+        const form = new FormData();
+        form.append("subject", email.subject || "");
+        form.append("sender", email.sender || "");
+        form.append("body", email.body || "");
+        attachments.forEach((item) => form.append("files", item.file, item.file.name));
+        result = await api.scanEmail(form);
       } else {
         result = await api.scanImage(file);
+      }
+      if (tab === "email" && attachments.length) {
+        setAttachments((current) => current.map((item) => ({ ...item, status: "Analysed" })));
       }
       toast.success("Analysis complete.");
       navigate(`/results/${result.data.id}`);
     } catch (apiError) {
+      if (tab === "email" && attachments.length) {
+        setAttachments((current) => current.map((item) => ({ ...item, status: "Failed" })));
+      }
       setError(apiError.message || "The scan could not be completed.");
     } finally {
       setBusy(false);
@@ -282,6 +399,104 @@ export default function Scanner() {
                     onChange={(event) => setEmail({ ...email, body: event.target.value })}
                     disabled={busy}
                   />
+                </div>
+
+                <div className="pt-2">
+                  <div className="flex items-end justify-between gap-3">
+                    <label className="label mb-0">
+                      <span className="inline-flex items-center gap-2">
+                        <Paperclip size={13} className="text-[var(--accent)]" />
+                        Attach files for analysis
+                      </span>
+                    </label>
+                    {attachments.length > 0 && (
+                      <button
+                        type="button"
+                        className="text-[11px] font-medium text-muted transition hover:text-[var(--text)]"
+                        onClick={clearAttachments}
+                        disabled={busy}
+                      >
+                        Remove all
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-faint">
+                    Upload suspicious email attachments for content and indicator analysis.
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={() => attachmentInputRef.current?.click()}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      setAttachmentDragging(true);
+                    }}
+                    onDragLeave={() => setAttachmentDragging(false)}
+                    onDrop={onAttachmentDrop}
+                    disabled={busy}
+                    className={`mt-3 flex w-full flex-col items-center justify-center rounded-2xl border border-dashed px-5 py-8 text-center transition ${
+                      attachmentDragging
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                        : "border-[var(--border-strong)] bg-[var(--panel-soft)] hover:border-[var(--accent)]"
+                    }`}
+                  >
+                    <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)]">
+                      <UploadCloud size={21} />
+                    </span>
+                    <span className="mt-3 text-sm font-semibold">Drop files here or browse</span>
+                    <span className="mt-1 max-w-md text-xs leading-relaxed text-faint">
+                      Supported: .eml, .txt, .pdf, .docx, .png, .jpg, .jpeg. Up to {MAX_ATTACHMENTS} files, {formatBytes(MAX_ATTACHMENT_BYTES)} each.
+                    </span>
+                  </button>
+                  <input
+                    ref={attachmentInputRef}
+                    type="file"
+                    accept={ATTACHMENT_ACCEPT}
+                    multiple
+                    className="sr-only"
+                    onChange={(event) => {
+                      addAttachments(event.target.files);
+                      event.target.value = "";
+                    }}
+                  />
+
+                  {attachments.length > 0 && (
+                    <div className="mt-3 space-y-2">
+                      {attachments.map((item) => {
+                        const Icon = attachmentIcon(item.file.name);
+                        return (
+                          <div
+                            key={item.id}
+                            className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--panel-soft)] px-3 py-2.5"
+                          >
+                            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--bg-elevated)] text-[var(--accent)]">
+                              <Icon size={17} />
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-sm font-medium">{item.file.name}</p>
+                              <p className="mt-0.5 text-[11px] text-faint">
+                                {formatBytes(item.file.size)} • {item.status}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition hover:bg-[var(--bg-elevated)] hover:text-[var(--text)]"
+                              onClick={() => removeAttachment(item.id)}
+                              disabled={busy}
+                              aria-label={`Remove ${item.file.name}`}
+                              title="Remove file"
+                            >
+                              <X size={15} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                      <div className="flex items-center justify-between gap-3 text-[11px] text-faint">
+                        <span>{attachments.length} file{attachments.length === 1 ? "" : "s"} selected</span>
+                        <span>Total: {formatBytes(totalAttachmentSize)}</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

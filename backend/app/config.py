@@ -88,10 +88,17 @@ class Config:
     ]
 
     # --- Upload limits ------------------------------------------------------
-    MAX_CONTENT_LENGTH = _int("MAX_CONTENT_LENGTH", 6 * 1024 * 1024)  # 6 MB request
+    MAX_CONTENT_LENGTH = _int("MAX_CONTENT_LENGTH", 12 * 1024 * 1024)  # 12 MB request
     MAX_IMAGE_BYTES = _int("MAX_IMAGE_BYTES", 5 * 1024 * 1024)
     MAX_IMAGE_PIXELS = _int("MAX_IMAGE_PIXELS", 25_000_000)
     MAX_TEXT_CHARS = _int("MAX_TEXT_CHARS", 20_000)
+    MAX_ATTACHMENT_BYTES = _int("MAX_ATTACHMENT_BYTES", 5 * 1024 * 1024)
+    MAX_ATTACHMENTS_PER_SCAN = _int("MAX_ATTACHMENTS_PER_SCAN", 5)
+    MAX_TOTAL_ATTACHMENT_BYTES = _int("MAX_TOTAL_ATTACHMENT_BYTES", 10 * 1024 * 1024)
+    MAX_PDF_PAGES = _int("MAX_PDF_PAGES", 25)
+    MAX_PDF_TEXT_CHARS = _int("MAX_PDF_TEXT_CHARS", 50_000)
+    MAX_DOCX_PARAGRAPHS = _int("MAX_DOCX_PARAGRAPHS", 2_000)
+    MAX_DOCX_TEXT_CHARS = _int("MAX_DOCX_TEXT_CHARS", 50_000)
 
     # --- Safe URL fetching --------------------------------------------------
     HTTP_CONNECT_TIMEOUT = _float("HTTP_CONNECT_TIMEOUT", 4.0)
