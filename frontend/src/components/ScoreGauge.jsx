@@ -1,4 +1,4 @@
-import { classificationMeta, clampScore } from "../lib/format";
+import { classificationMeta, clampScore, formatScore } from "../lib/format";
 
 export default function ScoreGauge({ score, classification, size = 190, label = "Risk score" }) {
   const value = clampScore(score);
@@ -36,14 +36,14 @@ export default function ScoreGauge({ score, classification, size = 190, label = 
         />
         <text
           x="90"
-          y="94"
+          y="92"
           textAnchor="middle"
-          fontSize="36"
+          fontSize="30"
           fontWeight="700"
           fill="var(--text)"
           fontFamily="Inter, system-ui, sans-serif"
         >
-          {value}
+          {formatScore(value)}
         </text>
         <text
           x="90"
@@ -57,8 +57,9 @@ export default function ScoreGauge({ score, classification, size = 190, label = 
           {label.toUpperCase()}
         </text>
       </svg>
+      <div className="mt-0.5 text-[11px] font-medium text-muted">{formatScore(value)} / 100.00</div>
       <div
-        className="-mt-1 inline-flex items-center gap-1.5 text-xs font-semibold"
+        className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold"
         style={{ color: meta.color }}
       >
         <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.color }} />

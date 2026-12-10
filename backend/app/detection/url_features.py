@@ -35,54 +35,80 @@ RISKY_EXTENSIONS = {
     "hta", "lnk", "iso", "img", "zip", "rar", "7z",
 }
 
-BRANDS: dict[str, set[str]] = {
-    "paypal": {"paypal.com"},
-    "microsoft": {"microsoft.com", "live.com", "office.com", "outlook.com"},
-    "apple": {"apple.com", "icloud.com"},
-    "google": {"google.com", "gmail.com", "youtube.com"},
-    "amazon": {"amazon.com", "amazon.in", "amazon.co.uk"},
-    "netflix": {"netflix.com"},
-    "facebook": {"facebook.com", "fb.com"},
-    "instagram": {"instagram.com"},
-    "whatsapp": {"whatsapp.com"},
-    "linkedin": {"linkedin.com"},
-    "dropbox": {"dropbox.com"},
-    "dhl": {"dhl.com"},
-    "fedex": {"fedex.com"},
-    "ups": {"ups.com"},
-    "usps": {"usps.com"},
-    "chase": {"chase.com"},
-    "wellsfargo": {"wellsfargo.com"},
-    "bankofamerica": {"bankofamerica.com"},
-    "icici": {"icicibank.com"},
-    "hdfc": {"hdfcbank.com"},
-    "sbi": {"sbi.co.in", "onlinesbi.sbi"},
-    "axis": {"axisbank.com"},
-    "kotak": {"kotak.com"},
-    "coinbase": {"coinbase.com"},
-    "binance": {"binance.com"},
-    "metamask": {"metamask.io"},
-    "adobe": {"adobe.com"},
-    "zoom": {"zoom.us"},
-    "github": {"github.com"},
-    "steam": {"steampowered.com", "steamcommunity.com"},
+# Maintained brand/domain registry for heuristic impersonation checks.
+# Each entry is a SEED mapping and MUST include source + verification metadata.
+# verification_status="seed_unverified" means domains were manually seeded from
+# common public knowledge and have NOT been authoritatively verified against the
+# organisation's current official domain records. Do not treat this as a
+# complete or authoritative whitelist.
+BRAND_REGISTRY: dict[str, dict[str, Any]] = {
+    "paypal": {"domains": {"paypal.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "microsoft": {"domains": {"microsoft.com", "live.com", "office.com", "outlook.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "apple": {"domains": {"apple.com", "icloud.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "google": {"domains": {"google.com", "gmail.com", "youtube.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "amazon": {"domains": {"amazon.com", "amazon.in", "amazon.co.uk"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "netflix": {"domains": {"netflix.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "facebook": {"domains": {"facebook.com", "fb.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "instagram": {"domains": {"instagram.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "whatsapp": {"domains": {"whatsapp.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "linkedin": {"domains": {"linkedin.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "dropbox": {"domains": {"dropbox.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "dhl": {"domains": {"dhl.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "fedex": {"domains": {"fedex.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "ups": {"domains": {"ups.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "usps": {"domains": {"usps.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "chase": {"domains": {"chase.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "wellsfargo": {"domains": {"wellsfargo.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "bankofamerica": {"domains": {"bankofamerica.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "icici": {"domains": {"icicibank.com"}, "source": "Manual seed list (public bank domain; verify before production reliance)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "hdfc": {"domains": {"hdfcbank.com"}, "source": "Manual seed list (public bank domain; verify before production reliance)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "sbi": {"domains": {"sbi.co.in", "onlinesbi.sbi"}, "source": "Manual seed list (public bank domain; verify before production reliance)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "axis": {"domains": {"axisbank.com"}, "source": "Manual seed list (public bank domain; verify before production reliance)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "kotak": {"domains": {"kotak.com"}, "source": "Manual seed list (public bank domain; verify before production reliance)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "coinbase": {"domains": {"coinbase.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "binance": {"domains": {"binance.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "metamask": {"domains": {"metamask.io"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "adobe": {"domains": {"adobe.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "zoom": {"domains": {"zoom.us"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "github": {"domains": {"github.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
+    "steam": {"domains": {"steampowered.com", "steamcommunity.com"}, "source": "Manual seed list (public brand domain)", "verified_at": "2026-12-10", "verification_status": "seed_unverified"},
 }
 
-# Second-level public suffixes used for a lightweight registrable-domain check.
-_SECOND_LEVEL = {
+# Backward-compatible alias used by older imports/tests.
+BRANDS: dict[str, set[str]] = {name: set(entry.get("domains") or set()) for name, entry in BRAND_REGISTRY.items()}
+
+# Second-level / multi-label public suffixes used for a lightweight
+# registrable-domain check. This is NOT a full Public Suffix List implementation.
+# For production-grade parsing, integrate a maintained PSL library (e.g. tldextract/publicsuffix2).
+_MULTI_LABEL_SUFFIXES = {
     "co.in", "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au",
     "co.jp", "co.nz", "co.za", "com.br", "com.mx", "com.sg", "com.tr",
     "co.kr", "com.cn", "com.hk", "co.id", "com.ar", "com.co",
+    "org.in", "ac.in", "gov.in", "net.in", "ind.in", "firm.in", "gen.in",
+    "edu.in", "mil.in", "bank.in", # bank.in is a public suffix context; do not treat as trusted.
+    "co.id", "or.id", "go.id", "ac.id",
+    "com.sa", "edu.sa", "gov.sa",
+    "com.ng", "gov.ng",
+    "com.pk", "org.pk",
 }
 
 
 def registrable_domain(hostname: str) -> str:
+    """Return a best-effort registrable domain (eTLD+1 heuristic).
+
+    Limitation: uses a small built-in suffix set, not a full maintained PSL.
+    This means some uncommon multi-label public suffixes may be parsed
+    incorrectly. Domain ownership is not verified by this function.
+    """
     labels = [label for label in hostname.lower().strip(".").split(".") if label]
     if len(labels) <= 2:
         return ".".join(labels)
     last_two = ".".join(labels[-2:])
-    if last_two in _SECOND_LEVEL:
-        return ".".join(labels[-3:])
+    last_three = ".".join(labels[-3:])
+    if last_two in _MULTI_LABEL_SUFFIXES:
+        return ".".join(labels[-3:]) if len(labels) >= 3 else ".".join(labels)
+    if last_three in _MULTI_LABEL_SUFFIXES:
+        return ".".join(labels[-4:]) if len(labels) >= 4 else ".".join(labels)
     return last_two
 
 
@@ -253,33 +279,48 @@ def url_feature_findings(features: dict[str, Any]) -> list[dict[str, Any]]:
         )
 
     if features.get("brand_in_hostname"):
+        brands = features["brand_in_hostname"]
+        registry_meta = {
+            b: {
+                "official_domains_seed": sorted(list((BRAND_REGISTRY.get(b) or {}).get("domains") or [])),
+                "source": (BRAND_REGISTRY.get(b) or {}).get("source"),
+                "verified_at": (BRAND_REGISTRY.get(b) or {}).get("verified_at"),
+                "verification_status": (BRAND_REGISTRY.get(b) or {}).get("verification_status", "unknown"),
+            }
+            for b in brands
+        }
         out.append(
             finding(
                 "url_brand_hostname",
                 "Brand name used outside its official domain",
-                "A well-known brand appears in a hostname that is not the brand's official "
-                "domain. This is a common impersonation pattern.",
+                "A known brand token appears in a hostname whose registrable domain is not in the "
+                "project's seeded official-domain registry for that brand. This can indicate "
+                "impersonation or a deceptive subdomain, but brand registry entries are seed-unverified; "
+                "confirm the official domain independently.",
                 "high",
                 "impersonation",
                 "static",
                 evidence={
-                    "brands": features["brand_in_hostname"],
+                    "brands": brands,
                     "hostname": host,
                     "registrable_domain": features.get("registrable_domain"),
+                    "brand_registry": registry_meta,
+                    "note": "Registry is a manual seed; not an authoritative ownership verification.",
                 },
             )
         )
     elif features.get("brand_in_path"):
+        brands = features["brand_in_path"]
         out.append(
             finding(
                 "url_brand_path",
-                "Brand name in URL path",
+                "Brand name in URL path on a different domain",
                 "A brand name appears in the path of another domain. Confirm the domain "
-                "itself is legitimate before signing in or paying.",
+                "itself is legitimate before signing in or paying. This is a weak context signal.",
                 "low",
                 "impersonation",
                 "static",
-                evidence={"brands": features["brand_in_path"], "path": features.get("path_length")},
+                evidence={"brands": brands, "path": features.get("path_length"), "hostname": host},
             )
         )
 

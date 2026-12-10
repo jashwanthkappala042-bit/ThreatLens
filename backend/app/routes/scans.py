@@ -22,7 +22,7 @@ from ..utils.url_safety import InvalidTarget
 bp = Blueprint("scans", __name__, url_prefix="/api")
 history_bp = Blueprint("history", __name__, url_prefix="/api/history")
 
-CLASSIFICATIONS = {"no_significant_indicators", "suspicious", "malicious", "unknown"}
+CLASSIFICATIONS = {"no_significant_indicators", "suspicious", "high_risk", "malicious", "unknown"}
 INPUT_TYPES = {"url", "email", "image"}
 
 

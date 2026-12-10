@@ -85,8 +85,10 @@ def test_url_scan_retrieves_html_and_explains_risk(live_app, client, auth, fixtu
     ids = {item["indicator_id"] for item in analysis["assessment"]["supporting_findings"]}
     assert "html_external_form_action" in ids
     assert "html_password_no_tls" in ids
-    assert data["classification"] == "malicious"
-    assert data["risk_score"] >= 85
+    assert data["classification"] in {"high_risk", "malicious"}
+    assert data["risk_score"] >= 50.0
+    assert data["risk_score"] <= 100.0
+    assert data["risk_score"] == round(float(data["risk_score"]), 2)
     assert analysis["assessment"]["decision_trace"]
 
     # The HTML excerpt may be shown, but the raw response body must not be stored.

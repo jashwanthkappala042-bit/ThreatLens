@@ -1,10 +1,17 @@
 export const CLASSIFICATION = {
   malicious: {
-    label: "High risk",
-    short: "High risk",
+    label: "Critical Risk",
+    short: "Critical",
     tone: "danger",
     color: "var(--danger)",
-    description: "Strong indicators support treating this as dangerous.",
+    description: "Strong evidence supports treating this as critical risk. This is not proof of malicious intent.",
+  },
+  high_risk: {
+    label: "High Risk",
+    short: "High",
+    tone: "danger",
+    color: "var(--danger)",
+    description: "Multiple concerning indicators were found. Treat as high risk and verify independently.",
   },
   suspicious: {
     label: "Suspicious",
@@ -14,18 +21,18 @@ export const CLASSIFICATION = {
     description: "Some indicators warrant caution and verification.",
   },
   no_significant_indicators: {
-    label: "No significant indicators",
-    short: "Low signal",
+    label: "Low Risk",
+    short: "Low risk",
     tone: "safe",
     color: "var(--safe)",
-    description: "No significant indicators in completed stages. Not a guarantee.",
+    description: "No significant indicators in completed stages. Not a guarantee of safety.",
   },
   unknown: {
     label: "Inconclusive",
-    short: "Unknown",
+    short: "Inconclusive",
     tone: "unknown",
     color: "var(--faint)",
-    description: "The evidence is insufficient for a reliable assessment.",
+    description: "The evidence is insufficient for a reliable assessment. Do not treat as safe.",
   },
 };
 
@@ -94,5 +101,9 @@ export function titleCase(value) {
 export function clampScore(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return 0;
-  return Math.max(0, Math.min(100, Math.round(number)));
+  return Math.max(0, Math.min(100, number));
+}
+
+export function formatScore(value) {
+  return clampScore(value).toFixed(2);
 }

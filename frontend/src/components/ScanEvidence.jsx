@@ -300,9 +300,14 @@ export default function ScanEvidence({ scan }) {
               <p className="font-semibold">Machine-learning output</p>
               <p className="mt-1 leading-relaxed text-muted">
                 {assessment.ml.available
-                  ? `Predicted "${assessment.ml.predicted_label}" with a raw model score of ${assessment.ml.probability}. This is uncalibrated and is not a probability of maliciousness.`
+                  ? `Predicted "${assessment.ml.predicted_label}" with a model score of ${Number(assessment.ml.probability).toFixed(4)} (${assessment.ml.calibrated ? "calibrated" : "uncalibrated"}). ${assessment.ml.calibrated ? "Calibration was evaluated on validation data; probability may still be imperfect." : "This is not a calibrated probability of maliciousness."} The model score is separate from the heuristic risk score.`
                   : assessment.ml.reason || "No trained model artifact is configured."}
               </p>
+              {assessment.ml.available && (
+                <p className="mt-1 text-[10px] text-faint">
+                  Calibration status: {assessment.ml.calibrated ? `calibrated (${assessment.ml.calibration_method || "unknown method"})` : "uncalibrated / not fitted"}.
+                </p>
+              )}
             </div>
           )}
         </div>

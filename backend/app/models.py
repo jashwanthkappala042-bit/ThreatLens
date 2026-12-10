@@ -59,7 +59,7 @@ class Scan(Base):
     input_preview: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="completed")
     classification: Mapped[str] = mapped_column(String(32), nullable=False, default="unknown")
-    risk_score: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    risk_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     risk_level: Mapped[str] = mapped_column(String(20), nullable=False, default="unknown")
     summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     findings_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

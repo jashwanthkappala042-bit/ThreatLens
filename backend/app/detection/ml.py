@@ -192,20 +192,27 @@ def predict_url(path_value: str, features: dict[str, Any]) -> dict[str, Any]:
                 break
         if bad_index is None:
             bad_index = len(classes) - 1
-        score = float(probabilities[bad_index])
-        predicted = "phishing" if score >= 0.5 else "legitimate"
+        raw_score = float(probabilities[bad_index])
+        predicted = "phishing" if raw_score >= 0.5 else "legitimate"
     except Exception:
         return {"available": False, "reason": "Model inference failed for this input."}
+
+    metadata = artifact.get("metadata") or {}
+    calibration_status = str(metadata.get("calibration_status") or ("calibrated" if metadata.get("calibrated") else "uncalibrated"))
     return {
         "available": True,
         "predicted_label": predicted,
-        "probability": round(score, 4),
-        "calibrated": bool((artifact.get("metadata") or {}).get("calibrated", False)),
+        "probability": round(raw_score, 4),
+        "raw_probability": round(raw_score, 4),
+        "calibrated": bool(metadata.get("calibrated", False)),
+        "calibration_status": calibration_status,
+        "calibration_method": metadata.get("calibration_method"),
+        "score_kind": "calibrated_probability" if metadata.get("calibrated") else "uncalibrated_model_score",
         "model": {
-            "name": (artifact.get("metadata") or {}).get("name", "URL classifier"),
-            "trained_at": (artifact.get("metadata") or {}).get("trained_at"),
-            "dataset": (artifact.get("metadata") or {}).get("dataset"),
-            "dataset_license": (artifact.get("metadata") or {}).get("dataset_license"),
+            "name": metadata.get("name", "URL classifier"),
+            "trained_at": (metadata.get("trained_at")),
+            "dataset": (metadata.get("dataset")),
+            "dataset_license": (metadata.get("dataset_license")),
         },
         "metrics": artifact.get("metrics") or {},
         "reason": "",

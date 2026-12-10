@@ -5,10 +5,11 @@ The engine does not average unrelated scores. It:
 1. Groups explainable findings by category.
 2. Combines findings within a category with diminishing returns
    (highest + 1/2 second + 1/4 of the rest).
-3. Sums category contributions, capped at 100.
-4. Applies conservative floors for critical/high findings.
-5. Applies decision thresholds and refuses to imply safety when essential
-   analysis stages failed or no content could be extracted.
+3. Sums category contributions, capped at 100.00.
+4. Deduplicates repeated evidence.
+5. Applies documented verdict thresholds.
+6. Refuses to imply safety when essential analysis stages failed or no
+   content could be extracted.
 
 The resulting score is explicitly heuristic and uncalibrated.
 """
@@ -19,21 +20,25 @@ from datetime import datetime, timezone
 from typing import Any, Iterable
 
 CLASSIFICATION_LABELS = {
-    "no_significant_indicators": "No significant indicators detected",
+    "no_significant_indicators": "Low Risk",
     "suspicious": "Suspicious",
-    "malicious": "High risk",
+    "high_risk": "High Risk",
+    "malicious": "Critical Risk",
     "unknown": "Inconclusive",
 }
 
 RISK_LEVELS = {
     "no_significant_indicators": "low",
     "suspicious": "medium",
-    "malicious": "high",
+    "high_risk": "high",
+    "malicious": "critical",
     "unknown": "unknown",
 }
 
-MALICIOUS_THRESHOLD = 70
-SUSPICIOUS_THRESHOLD = 35
+# Configurable heuristic verdict thresholds (evaluation defaults).
+CRITICAL_THRESHOLD = 80.0
+HIGH_RISK_THRESHOLD = 50.0
+SUSPICIOUS_THRESHOLD = 20.0
 
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3, "info": 4}
 
@@ -43,7 +48,7 @@ _IMAGE_KEY_STAGES = {"Image validation"}
 
 
 def _combine_category(weights: Iterable[float]) -> float:
-    weights = sorted((w for w in weights if w > 0), reverse=True)
+    weights = sorted((float(w) for w in weights if float(w) > 0), reverse=True)
     if not weights:
         return 0.0
     total = weights[0]
@@ -55,16 +60,74 @@ def _combine_category(weights: Iterable[float]) -> float:
 
 
 def _dedupe(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Deduplicate by indicator id; keep highest-weight instance.
+
+    Also suppress near-duplicate evidence where the same indicator is emitted
+    twice with different ids by falling back to category+title+evidence key.
+    """
     best: dict[str, dict[str, Any]] = {}
     for item in findings:
         if not isinstance(item, dict) or not item.get("title"):
             continue
-        key = item.get("indicator_id") or f"{item.get('category')}:{item.get('title')}"
-        current = best.get(key)
-        if current is None or float(item.get("weight", 0)) > float(current.get("weight", 0)):
+        key = str(item.get("indicator_id") or f"{item.get('category')}:{item.get('title')}")
+        # Secondary key catches same evidence emitted under different IDs.
+        evidence = item.get("evidence") or {}
+        secondary = (
+            str(item.get("category", "")),
+            str(item.get("title", "")),
+            str(evidence.get("hostname", "")),
+            str(evidence.get("url", "")),
+            str(evidence.get("final_host", "")),
+        )
+        existing = best.get(key)
+        if existing is None or float(item.get("weight", 0)) > float(existing.get("weight", 0)):
             best[key] = item
+        # Also collapse exact secondary duplicates with different IDs.
+        sec_key = "secondary:" + "|".join(secondary)
+        if sec_key != "secondary:||||":
+            existing_sec = best.get(sec_key)
+            if existing_sec is None or float(item.get("weight", 0)) > float(existing_sec.get("weight", 0)):
+                # Keep under primary key but mark secondary seen.
+                best[sec_key] = {"_alias_for": key}
+            else:
+                # Drop weaker duplicate.
+                if existing is not None and key != sec_key:
+                    # If this item is weaker than an existing secondary match, skip.
+                    pass
+    # Remove alias markers and collect.
+    cleaned: dict[str, dict[str, Any]] = {}
+    for k, v in best.items():
+        if k.startswith("secondary:"):
+            continue
+        cleaned[k] = v
+    # Final pass: collapse by (category,title,hostname) keeping strongest.
+    by_evidence: dict[tuple, dict[str, Any]] = {}
+    for item in cleaned.values():
+        ev = item.get("evidence") or {}
+        sig = (
+            str(item.get("category", "")),
+            str(item.get("title", "")),
+            str(ev.get("hostname", "")),
+            str(ev.get("registrable_domain", "")),
+        )
+        cur = by_evidence.get(sig)
+        if cur is None or float(item.get("weight", 0)) > float(cur.get("weight", 0)):
+            by_evidence[sig] = item
+
+    values = list(by_evidence.values())
+    # Avoid double-counting: if we have the stronger brand+password combo,
+    # suppress the weaker standalone brand-hostname indicator for same host.
+    has_combo = any(str(v.get("indicator_id")) == "html_brand_password_combo" for v in values)
+    if has_combo:
+        values = [v for v in values if str(v.get("indicator_id")) != "url_brand_hostname"]
+
+    # Avoid double-counting URL title brand claim when same brand-hostname evidence exists.
+    has_brand_host = any(str(v.get("indicator_id")) == "url_brand_hostname" for v in values) or has_combo
+    if has_brand_host:
+        values = [v for v in values if str(v.get("indicator_id")) != "url_title_brand_mismatch"]
+
     return sorted(
-        best.values(),
+        values,
         key=lambda f: (
             SEVERITY_ORDER.get(str(f.get("severity", "low")), 5),
             -float(f.get("weight", 0)),
@@ -87,28 +150,13 @@ def _category_scores(findings: list[dict[str, Any]]) -> tuple[float, list[dict[s
         breakdown.append(
             {
                 "category": category,
-                "score": round(score, 1),
+                "score": round(score, 2),
                 "indicator_count": len(items),
                 "indicators": [i.get("title") for i in items],
             }
         )
     breakdown.sort(key=lambda c: c["score"], reverse=True)
     return min(100.0, total), breakdown
-
-
-def _apply_floors(
-    score: float, findings: list[dict[str, Any]], trace: list[str]
-) -> float:
-    severities = {str(f.get("severity", "")) for f in findings}
-    if "critical" in severities:
-        if score < 85:
-            trace.append("Floor applied: critical finding(s) raised score to 85.")
-        score = max(score, 85.0)
-    if "high" in severities:
-        if score < 40:
-            trace.append("Floor applied: high-severity finding(s) raised score to 40.")
-        score = max(score, 40.0)
-    return min(100.0, score)
 
 
 def _stages_summary(stages: list[dict[str, Any]]) -> dict[str, Any]:
@@ -137,6 +185,17 @@ def _essential_failed(input_type: str, stages: list[dict[str, Any]]) -> list[str
     return failed
 
 
+def _has_supporting_evidence(findings: list[dict[str, Any]], indicator_id: str) -> bool:
+    """True when there is at least one other non-info finding outside the same indicator."""
+    for item in findings:
+        if str(item.get("indicator_id")) == indicator_id:
+            continue
+        if str(item.get("severity", "info")) in {"low", "medium", "high", "critical"}:
+            if float(item.get("weight", 0)) > 0:
+                return True
+    return False
+
+
 def _ml_disagreement(
     input_type: str,
     analysis: dict[str, Any],
@@ -156,22 +215,22 @@ def _ml_disagreement(
 
     heuristic_findings = [f for f in findings if f.get("source") != "ml"]
     heuristic_score, _ = _category_scores(heuristic_findings)
-    if heuristic_score >= MALICIOUS_THRESHOLD:
-        heuristic_class = "malicious"
+    if heuristic_score >= HIGH_RISK_THRESHOLD:
+        heuristic_class = "risky"
     elif heuristic_score >= SUSPICIOUS_THRESHOLD:
         heuristic_class = "suspicious"
     else:
-        heuristic_class = "no_significant_indicators"
+        heuristic_class = "low"
 
-    ml_class = "suspicious" if prediction in {"phishing", "malicious", "spam", "smishing", "1"} else "no_significant_indicators"
+    ml_class = "suspicious" if prediction in {"phishing", "malicious", "spam", "smishing", "1"} else "low"
     if probability >= 0.75:
-        ml_class = "malicious"
-    if ml_class == "malicious" and heuristic_class == "no_significant_indicators":
+        ml_class = "risky"
+    if ml_class == "risky" and heuristic_class == "low":
         return [
-            "The machine-learning classifier scored this input as high-risk while rule-based "
+            "The machine-learning classifier scored this input as higher risk while rule-based "
             "indicators were limited. Treat the model output as an uncalibrated signal, not proof."
         ]
-    if ml_class == "no_significant_indicators" and heuristic_class in {"suspicious", "malicious"}:
+    if ml_class == "low" and heuristic_class in {"suspicious", "risky"}:
         return [
             "The machine-learning classifier did not flag this input, while rule-based indicators "
             "were present. The engines disagree; review the listed indicators manually."
@@ -186,6 +245,11 @@ def _recommendations(input_type: str, classification: str) -> list[str]:
             "Do not download or run files from this source.",
             "If you already interacted with it, change affected passwords and enable multi-factor authentication.",
             "Report the incident to the relevant platform and, in India, consider https://cybercrime.gov.in/.",
+        ],
+        "high_risk": [
+            "Do not enter credentials, payment details or personal information on the inspected content.",
+            "Verify the destination independently using an official app or a website address you type yourself.",
+            "If you already interacted with it, change affected passwords and enable multi-factor authentication.",
         ],
         "suspicious": [
             "Verify the request independently using an official app or a website address you type yourself.",
@@ -234,8 +298,36 @@ def assess(
     trace: list[str] = []
 
     raw_score, breakdown = _category_scores(findings)
-    trace.append(f"Category contributions sum to {raw_score:.1f} before floors and caps.")
-    score = _apply_floors(raw_score, findings, trace)
+    score = min(100.0, round(raw_score, 2))
+    trace.append(f"Category contributions sum to {score:.2f} (heuristic, capped at 100.00).")
+
+    # Escalation rule (documented, not a blanket floor): critical evidence is
+    # escalated when corroborated by another independent indicator.
+    critical_findings = [f for f in findings if str(f.get("severity")) == "critical" and float(f.get("weight", 0)) > 0]
+    corroborated_critical = False
+    for cf in critical_findings:
+        others = [f for f in findings if f is not cf and float(f.get("weight", 0)) > 0 and str(f.get("severity")) != "info"]
+        if others:
+            corroborated_critical = True
+            break
+    if corroborated_critical and score < HIGH_RISK_THRESHOLD:
+        trace.append(
+            "Escalation applied: corroborated critical evidence present; score raised to at least the High Risk threshold."
+        )
+        score = max(score, HIGH_RISK_THRESHOLD)
+    elif critical_findings and score < SUSPICIOUS_THRESHOLD:
+        trace.append("Escalation applied: critical evidence present; score raised to at least Suspicious.")
+        score = max(score, SUSPICIOUS_THRESHOLD)
+
+    # Strong corroborated critical+credential evidence can reach Critical Risk.
+    has_critical_cred = any(str(f.get("category")) == "credential_theft" and str(f.get("severity")) == "critical" for f in findings)
+    high_support = [f for f in findings if str(f.get("severity")) in {"high", "critical"} and f not in critical_findings]
+    if has_critical_cred and len(high_support) >= 1 and score < CRITICAL_THRESHOLD and score >= HIGH_RISK_THRESHOLD:
+        # Bump toward critical when there is critical credential evidence plus another high/critical indicator.
+        score = max(score, min(100.0, round(score + 15.0, 2)))
+        trace.append("Critical credential evidence corroborated by additional high-severity indicator; score increased by 15.00.")
+
+    score = min(100.0, round(score, 2))
 
     essential_failed = _essential_failed(input_type, stages)
     content_extracted = analysis.get("content_extracted")
@@ -265,20 +357,23 @@ def assess(
                 "The page could not be retrieved, so the absence of indicators is not informative."
             )
 
-    if score >= MALICIOUS_THRESHOLD:
+    if insufficient:
+        classification = "unknown"
+    elif score >= CRITICAL_THRESHOLD:
         classification = "malicious"
+    elif score >= HIGH_RISK_THRESHOLD:
+        classification = "high_risk"
     elif score >= SUSPICIOUS_THRESHOLD:
         classification = "suspicious"
-    elif insufficient:
-        classification = "unknown"
     else:
         classification = "no_significant_indicators"
 
     trace.append(
-        f"Thresholds: >= {MALICIOUS_THRESHOLD} high risk, >= {SUSPICIOUS_THRESHOLD} suspicious, "
-        "otherwise low unless evidence is insufficient."
+        f"Thresholds: >= {CRITICAL_THRESHOLD:.2f} Critical Risk, >= {HIGH_RISK_THRESHOLD:.2f} High Risk, "
+        f">= {SUSPICIOUS_THRESHOLD:.2f} Suspicious, below {SUSPICIOUS_THRESHOLD:.2f} Low Risk; "
+        "insufficient evidence => Inconclusive."
     )
-    trace.append(f"Final heuristic score: {score:.1f}.")
+    trace.append(f"Final heuristic score: {score:.2f} / 100.00.")
     if insufficient_reason:
         trace.append(f"Insufficient-evidence rule applied: {insufficient_reason}")
 
@@ -293,9 +388,7 @@ def assess(
     if classification == "unknown":
         confidence_level = "low"
 
-    # Keep the verdict helper score away from 0 for unknown results so the UI
-    # does not accidentally display a "clean" gauge.
-    display_score = int(round(score))
+    display_score = round(min(100.0, max(0.0, score)), 2)
 
     subject = {
         "url": "the URL and, where reachable, the page it serves",
@@ -306,10 +399,14 @@ def assess(
     summaries = {
         "malicious": (
             f"Strong indicators were found for {subject}. The evidence supports treating this as "
-            "high risk, although an automated assessment cannot prove malicious intent."
+            "critical risk, although an automated assessment cannot prove malicious intent."
+        ),
+        "high_risk": (
+            f"Multiple concerning indicators were found for {subject}. The evidence supports treating this as "
+            "high risk, but it is not proof of malicious intent."
         ),
         "suspicious": (
-            f"Several indicators were found for {subject}. Treat it with caution and verify through "
+            f"Some indicators were found for {subject}. Treat it with caution and verify through "
             "an official channel before interacting."
         ),
         "no_significant_indicators": (
@@ -344,13 +441,14 @@ def assess(
             }
         )
     if ml.get("available"):
+        calibration = "calibrated" if ml.get("calibrated") else "uncalibrated"
         engine_results.append(
             {
                 "name": "ML text classifier" if input_type == "email" else "ML classifier",
                 "status": "completed",
                 "detail": (
-                    f"Predicted '{ml.get('predicted_label')}' with an uncalibrated score of "
-                    f"{ml.get('probability')}."
+                    f"Predicted '{ml.get('predicted_label')}' with an {calibration} model score of "
+                    f"{ml.get('probability')}. Model score is not the heuristic risk score."
                 ),
             }
         )

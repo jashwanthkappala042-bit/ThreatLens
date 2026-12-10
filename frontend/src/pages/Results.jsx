@@ -78,7 +78,10 @@ function VerdictHeader({ scan }) {
             <span className="chip">
               {inputTypeLabel(scan.input_type)} · {scan.is_anonymous ? "Anonymous" : "Saved to account"}
             </span>
-            <span className="chip">Heuristic, uncalibrated</span>
+            <span className="chip">{assessment.score_kind === "heuristic_uncalibrated" ? "Heuristic score (uncalibrated)" : (assessment.score_kind || "Heuristic score")}</span>
+            {assessment.ml?.available && (
+              <span className="chip">Model: {assessment.ml.calibrated ? "calibrated" : "uncalibrated"} probability</span>
+            )}
           </div>
           <h2 className="mt-3 break-words text-lg font-bold leading-snug sm:text-xl">
             {scan.input_label}
@@ -86,7 +89,16 @@ function VerdictHeader({ scan }) {
           {scan.input_preview && (
             <p className="mt-1 break-words text-xs leading-relaxed text-muted">{scan.input_preview}</p>
           )}
-          <p className="mt-3 text-sm leading-relaxed text-muted">{scan.summary || meta.description}</p>
+          <p className="mt-1 text-sm font-semibold text-[var(--text)]">
+            Heuristic risk score: {Number(scan.risk_score || 0).toFixed(2)} / 100.00
+            <span className="ml-2 font-normal text-muted">({meta.label})</span>
+          </p>
+          <p className="mt-2 text-sm leading-relaxed text-muted">{scan.summary || meta.description}</p>
+          {scan.classification === "unknown" && (
+            <p className="mt-2 rounded-lg border border-[var(--border)] bg-[var(--panel-soft)] px-3 py-2 text-xs text-muted">
+              Inconclusive: not enough reliable evidence was available. This is not a safe/clean result.
+            </p>
+          )}
           <div className="mt-4 grid gap-3 border-t border-[var(--border)] pt-4 text-xs sm:grid-cols-3">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-wider text-faint">Confidence</p>

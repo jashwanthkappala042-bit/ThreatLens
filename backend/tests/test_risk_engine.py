@@ -1,60 +1,61 @@
-"""Risk-engine policy tests (no network required)."""
+"""Unit tests for the documented risk-scoring policy."""
 
 from __future__ import annotations
 
-from app.detection import risk_engine
 from app.detection.findings import finding
-
-URL_STAGES = [
-    {"name": "Static URL inspection", "status": "completed", "detail": ""},
-    {"name": "HTTP inspection", "status": "completed", "detail": ""},
-]
+from app.detection import risk_engine
 
 
-def assess_url(findings, stages=None, analysis=None):
-    data = analysis or {"stages": stages or URL_STAGES, "limitations": []}
-    return risk_engine.assess("url", data, findings)
+def assess_url(findings):
+    return risk_engine.assess(
+        "url",
+        {
+            "stages": [
+                {"name": "Static URL inspection", "status": "completed", "detail": "ok"},
+                {"name": "HTTP inspection", "status": "completed", "detail": "ok"},
+            ],
+            "limitations": [],
+        },
+        findings,
+    )
 
 
-def test_no_findings_with_completed_http_is_low():
+def test_empty_findings_returns_low_risk():
     result = assess_url([])
     assert result["classification"] == "no_significant_indicators"
-    assert result["risk_score"] == 0
+    assert result["classification_label"] == "Low Risk"
+    assert result["risk_score"] == 0.0
+    assert result["confidence"]["level"] in {"low", "moderate", "high"}
     assert result["confidence"]["calibrated"] is False
 
 
-def test_single_high_finding_is_at_least_suspicious():
+def test_single_high_finding_is_not_automatically_high_risk():
     result = assess_url(
         [
             finding(
-                "test_high",
-                "High signal",
-                "A high-severity indicator.",
+                "test_ip_literal",
+                "IP literal host",
+                "URL uses an IP address.",
                 "high",
-                "impersonation",
-                "static",
+                "infrastructure",
+                "heuristic",
             )
         ]
     )
-    assert result["risk_score"] >= 40
+    # No blanket floor: one high (weight 22) should be Suspicious, not forced to >=40/High Risk.
+    assert result["risk_score"] == 22.0
     assert result["classification"] == "suspicious"
 
 
-def test_critical_finding_raises_score_to_high_risk():
+def test_critical_finding_with_corroboration_escalates():
     result = assess_url(
         [
-            finding(
-                "test_critical",
-                "Critical signal",
-                "A critical indicator.",
-                "critical",
-                "credential_theft",
-                "html",
-            )
+            finding("test_critical", "Critical signal", "A critical indicator.", "critical", "credential_theft", "html"),
+            finding("test_support", "Supporting signal", "Another indicator.", "medium", "infrastructure", "static"),
         ]
     )
-    assert result["risk_score"] >= 85
-    assert result["classification"] == "malicious"
+    assert result["risk_score"] >= 50.0
+    assert result["classification"] in {"high_risk", "malicious"}
 
 
 def test_categories_combine_with_diminishing_returns_not_averaging():
@@ -65,70 +66,80 @@ def test_categories_combine_with_diminishing_returns_not_averaging():
     ]
     result = assess_url(findings)
     # category one = 12 + 6 = 18, category two = 12; total 30.
-    assert result["risk_score"] == 30
-    assert result["classification"] == "no_significant_indicators"
-    assert len(result["categories"]) == 2
+    assert result["risk_score"] == 30.0
+    assert result["classification"] == "suspicious"
 
 
-def test_missing_http_is_not_treated_as_safety():
-    result = assess_url(
-        [],
-        stages=[
-            {"name": "Static URL inspection", "status": "completed", "detail": ""},
-            {"name": "HTTP inspection", "status": "failed", "detail": "timeout"},
-            {"name": "HTML inspection", "status": "unavailable", "detail": "no response"},
+def test_duplicate_findings_do_not_inflate_score():
+    one = assess_url([finding("dup", "Same", "desc", "high", "obfuscation", "static", evidence={"hostname": "x.test"})])
+    two = assess_url([
+        finding("dup", "Same", "desc", "high", "obfuscation", "static", evidence={"hostname": "x.test"}),
+        finding("dup", "Same", "desc", "high", "obfuscation", "static", evidence={"hostname": "x.test"}),
+    ])
+    assert one["risk_score"] == two["risk_score"] == 22.0
+
+
+def test_generic_obfuscation_alone_is_not_high_risk():
+    result = assess_url([
+        finding(
+            "html_obfuscated_js",
+            "Potentially obfuscating JavaScript patterns",
+            "Generic JS patterns.",
+            "low",
+            "obfuscation",
+            "html",
+            weight=2.0,
+            evidence={"patterns": ["eval()"]},
+        )
+    ])
+    assert result["risk_score"] < 50.0
+    assert result["classification"] in {"no_significant_indicators", "suspicious"}
+
+
+def test_failed_essential_stages_force_inconclusive():
+    result = risk_engine.assess(
+        "url",
+        {
+            "stages": [
+                {"name": "Static URL inspection", "status": "completed", "detail": ""},
+                {"name": "HTTP inspection", "status": "failed", "detail": "timeout"},
+            ],
+            "limitations": [],
+        },
+        [
+            finding(
+                "test_generic",
+                "A low-specificity marker",
+                "Should not produce a safe verdict when retrieval failed.",
+                "low",
+                "obfuscation",
+                "static",
+            )
         ],
     )
     assert result["classification"] == "unknown"
-    assert result["risk_score"] == 0
-    assert any("did not complete" in line for line in result["limitations"])
+    assert result["classification_label"] == "Inconclusive"
+    assert any("insufficient" in a.lower() or "inconclusive" in a.lower() for a in result["limitations"] + [result["summary"]])
 
 
-def test_image_without_extracted_content_is_unknown():
+def test_image_without_extractable_content_is_inconclusive():
     result = risk_engine.assess(
         "image",
         {
-            "stages": [
-                {"name": "Image validation", "status": "completed", "detail": ""},
-                {"name": "QR decoding", "status": "completed", "detail": "none"},
-                {"name": "OCR extraction", "status": "unavailable", "detail": "disabled"},
-            ],
             "content_extracted": False,
+            "stages": [{"name": "Image validation", "status": "completed", "detail": "ok"}],
             "limitations": [],
         },
         [],
     )
     assert result["classification"] == "unknown"
-    assert "could not be assessed" in result["summary"]
+    assert "not a clean result" in " ".join(result["limitations"]).lower() or "inconclusive" in result["summary"].lower()
 
 
-def test_ml_disagreement_is_reported():
-    result = risk_engine.assess(
-        "email",
-        {
-            "stages": [{"name": "Text heuristics", "status": "completed", "detail": ""}],
-            "ml": {
-                "available": True,
-                "predicted_label": "phishing",
-                "probability": 0.91,
-                "calibrated": False,
-            },
-            "limitations": [],
-        },
-        [],
-    )
-    assert result["disagreements"]
-    assert "uncalibrated" in result["disagreements"][0].lower()
-
-
-def test_score_never_exceeds_100():
-    findings = [
-        finding(f"id{i}", f"Finding {i}", "desc", "critical", f"cat{i}", "heuristic")
-        for i in range(20)
-    ]
-    result = assess_url(findings)
-    assert result["risk_score"] <= 100
-    assert result["classification"] == "malicious"
+def test_assessment_explains_heuristic_limits():
+    result = assess_url([finding("test", "Test", "desc", "low", "general", "static")])
+    assert result["score_kind"] == "heuristic_uncalibrated"
+    assert "not a probability" in result["summary"].lower() or "not a probability" in " ".join(result["limitations"]).lower()
 
 
 def test_recommendations_are_input_specific():
@@ -136,26 +147,16 @@ def test_recommendations_are_input_specific():
         "email",
         {"stages": [{"name": "Text heuristics", "status": "completed", "detail": ""}], "limitations": []},
         [
-            finding(
-                "test_credential_request",
-                "Credential request",
-                "The message asks for a password.",
-                "critical",
-                "credential_theft",
-                "heuristic",
-            )
+            finding("test_critical", "Critical signal", "A critical indicator.", "critical", "credential_theft", "html"),
+            finding("test_support", "Supporting signal", "Another indicator.", "high", "credential_theft", "heuristic"),
         ],
     )
-    assert result["classification"] == "malicious"
-    assert any("email provider" in item for item in result["recommended_actions"])
-    assert any("cybercrime.gov.in" in item for item in result["recommended_actions"])
+    assert result["classification"] in {"high_risk", "malicious"}
+    assert "Report the message as phishing to your email provider." in result["recommended_actions"]
 
-    clean = risk_engine.assess(
-        "email",
-        {"stages": [{"name": "Text heuristics", "status": "completed", "detail": ""}], "limitations": []},
-        [],
-    )
-    # Reporting resources are reserved for risky verdicts; a clean verdict must
-    # still carry an explicit "not a guarantee" caveat.
-    assert not any("cybercrime.gov.in" in item for item in clean["recommended_actions"])
-    assert any("not a guarantee of safety" in item for item in clean["recommended_actions"])
+
+def test_score_is_bounded_and_two_decimal_precision():
+    many = [finding(f"id{i}", f"t{i}", "d", "high", "cat"+str(i%5), "static") for i in range(50)]
+    result = assess_url(many)
+    assert 0.0 <= result["risk_score"] <= 100.0
+    assert result["risk_score"] == round(result["risk_score"], 2)

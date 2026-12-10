@@ -44,7 +44,7 @@ def test_phishing_email_has_explainable_high_risk(client, auth):
     )
     assert response.status_code == 201
     data = response.get_json()["data"]
-    assert data["classification"] in {"suspicious", "malicious"}
+    assert data["classification"] in {"suspicious", "high_risk", "malicious"}
     assert data["findings_count"] >= 3
     findings = data["analysis"]["assessment"]["supporting_findings"]
     assert any(item["source"] == "heuristic" for item in findings)

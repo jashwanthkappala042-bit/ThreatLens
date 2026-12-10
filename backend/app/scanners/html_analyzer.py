@@ -274,10 +274,12 @@ def analyze_html(html: str, base_url: str, features: dict[str, Any]) -> dict[str
                 "html_obfuscated_js",
                 "Potentially obfuscating JavaScript patterns",
                 "The page uses JavaScript constructs such as encoded evaluation or dynamic "
-                "writing. These are common in legitimate apps too, so treat this as a weak signal.",
+                "writing. These are common in legitimate apps too, so this is treated as a weak "
+                "signal unless corroborated by other suspicious evidence.",
                 "low",
                 "obfuscation",
                 "html",
+                weight=2.0,
                 evidence={"patterns": js_pattern_hits[:6], "inline_scripts": inline_script_count},
             )
         )

@@ -39,7 +39,7 @@ def _persist(
         input_preview=clamp(input_preview, 2000),
         status="completed",
         classification=assessment["classification"],
-        risk_score=int(assessment["risk_score"]),
+        risk_score=round(float(assessment["risk_score"]), 2),
         risk_level=assessment["risk_level"],
         summary=clamp(assessment["summary"], 2000),
         findings_count=len(findings),

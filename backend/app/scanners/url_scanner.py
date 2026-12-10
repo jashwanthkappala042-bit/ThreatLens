@@ -313,20 +313,25 @@ def analyze_url(url: str) -> dict[str, Any]:
     url_ml = ml.predict_url(str(config.get("URL_MODEL_PATH", "")), features)
     if url_ml.get("available"):
         score = float(url_ml.get("probability", 0))
+        calibrated = bool(url_ml.get("calibrated"))
+        cal_status = url_ml.get("calibration_status") or ("calibrated" if calibrated else "uncalibrated")
         if score >= 0.5:
             severity = "high" if score >= 0.75 else "medium"
             findings.append(
                 finding(
                     "ml_url_prediction",
                     "URL model flagged this link",
-                    "A trained URL feature classifier scored this link as likely phishing. The model "
-                    "score is not a calibrated probability and must be read with the listed indicators.",
+                    "A trained URL feature classifier scored this link as likely phishing. "
+                    + ("The model score is calibrated." if calibrated else "The model score is uncalibrated and is not a probability of maliciousness.")
+                    + " It is separate from the heuristic risk score.",
                     severity,
                     "ml_signal",
                     "ml",
                     evidence={
-                        "model_score": score,
-                        "calibrated": bool(url_ml.get("calibrated")),
+                        "model_score": round(score, 4),
+                        "raw_model_score": url_ml.get("raw_probability", round(score, 4)),
+                        "calibrated": calibrated,
+                        "calibration_status": cal_status,
                         "model": url_ml.get("model", {}),
                     },
                 )
@@ -335,7 +340,7 @@ def analyze_url(url: str) -> dict[str, Any]:
             {
                 "name": "ML URL classifier (optional)",
                 "status": "completed",
-                "detail": f"Model score {score:.3f} (uncalibrated) for class '{url_ml.get('predicted_label')}'.",
+                "detail": f"Model score {score:.4f} ({cal_status}) for class '{url_ml.get('predicted_label')}'. This is separate from the heuristic score.",
             }
         )
     else:

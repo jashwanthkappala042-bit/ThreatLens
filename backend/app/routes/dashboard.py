@@ -39,7 +39,7 @@ def stats():
     medium_or_worse = (
         session.scalar(
             select(func.count()).select_from(Scan).where(
-                base, Scan.classification.in_(["suspicious", "malicious"])
+                base, Scan.classification.in_(["suspicious", "high_risk", "malicious"])
             )
         )
         or 0
@@ -51,6 +51,7 @@ def stats():
             "counts": {
                 "no_significant_indicators": counts.get("no_significant_indicators", 0),
                 "suspicious": counts.get("suspicious", 0),
+                "high_risk": counts.get("high_risk", 0),
                 "malicious": counts.get("malicious", 0),
                 "unknown": counts.get("unknown", 0),
             },

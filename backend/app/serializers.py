@@ -22,6 +22,11 @@ def user_public(user: User) -> dict[str, Any]:
 
 def scan_summary(scan: Scan) -> dict[str, Any]:
     assessment = (scan.analysis or {}).get("assessment") or {}
+    score = scan.risk_score
+    try:
+        score = round(float(score), 2)
+    except (TypeError, ValueError):
+        score = 0.0
     return {
         "id": scan.id,
         "input_type": scan.input_type,
@@ -32,7 +37,8 @@ def scan_summary(scan: Scan) -> dict[str, Any]:
         "classification_label": assessment.get(
             "classification_label", CLASSIFICATION_LABELS.get(scan.classification, scan.classification)
         ),
-        "risk_score": scan.risk_score,
+        "risk_score": score,
+        "risk_score_display": f"{score:.2f}",
         "risk_level": scan.risk_level,
         "summary": scan.summary,
         "findings_count": scan.findings_count,
